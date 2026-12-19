@@ -2,7 +2,7 @@
 
 Protótipo de uma planilha com o **comportamento do Excel** (teclado, seleção, fórmulas, ordenar/filtrar) e o **acabamento discreto** de ferramentas modernas (espaçamento generoso, cabeçalhos leves, modo escuro).
 
-Este repositório cobre só a **Fase 3** do plano: a grade. Ela abre um `.csv` grande e rola sem travar. Edição, fórmulas e `.xlsx` ainda não existem.
+Este repositório cobre a **Fase 3** do plano (a grade, que abre um `.csv` grande) e o começo da **Fase 4** (ler e salvar `.xlsx`, só na versão Rust). Edição e fórmulas ainda não existem.
 
 Há duas versões do mesmo protótipo:
 
@@ -13,7 +13,7 @@ Há duas versões do mesmo protótipo:
 
 ## O que a grade faz hoje
 
-- Abre um `.csv` pelo argumento ou arrastando o arquivo para a janela.
+- Abre um `.csv` ou `.xlsx` pelo argumento ou arrastando o arquivo para a janela.
 - Pinta só as células visíveis (virtualização), com cabeçalhos e números de linha fixos.
 - Seleção por mouse (clique e arraste) e teclado: setas, Shift (estende), PgUp/PgDn, Home/End, Ctrl+Home/End.
 - Tema escuro com paleta provisória própria.
@@ -42,6 +42,8 @@ cd rust
 cargo run --release --bin gen -- 1000000 1m.csv     # gera um CSV de teste
 cargo run --release --bin grade -- 1m.csv           # abre a grade
 cargo run --release --bin grade -- --bench 1m.csv   # só mede a carga, sem janela
+cargo run --release --bin grade -- --convert 1m.csv 1m.xlsx   # converte para xlsx, sem janela
+cargo test --release                                  # testes
 ```
 
 No Windows, se o linker falhar por caminho muito longo, use um diretório de build curto: `$env:CARGO_TARGET_DIR="C:\gt"`.
@@ -57,23 +59,41 @@ java Grade --bench arquivo.csv  # só mede a carga
 
 Use um CSV gerado pelo `gen` do Rust, ou qualquer CSV com cabeçalho.
 
-## E o Excel (.xlsx)?
+## Excel (.xlsx) — Fase 4, em andamento
 
-**Ainda não é suportado.** O plano para a Fase 4:
+**Já funciona na versão Rust:**
 
-- **Ler `.xlsx`:** crate [`calamine`](https://crates.io/crates/calamine).
-- **Salvar `.xlsx`:** crate [`rust_xlsxwriter`](https://crates.io/crates/rust_xlsxwriter).
-- **Comportamento de Excel ainda por fazer:** arrastar para preencher, editar célula, copiar/colar, desfazer/refazer, fórmulas (SOMA, MÉDIA, SE, referências como A1), ordenar e filtrar.
-- **Na versão Java:** Apache POI seria o caminho equivalente.
+- **Ler** `.xlsx` (também `.xlsm`, `.xls`, `.ods`) com [`calamine`](https://crates.io/crates/calamine): lê a primeira planilha; a primeira linha vira cabeçalho. O formato é escolhido pela extensão.
+- **Salvar** `.xlsx` com [`rust_xlsxwriter`](https://crates.io/crates/rust_xlsxwriter) em modo de memória constante, então aguenta 1 milhão de linhas.
+  - Na janela: **Ctrl+S** grava um `.xlsx` ao lado do arquivo aberto e nunca sobrescreve o original (se já era `.xlsx`, grava `nome-salvo.xlsx`).
+  - Sem janela: `grade --convert entrada.csv saida.xlsx`.
+- Texto que é número vira número no Excel. Só se o texto voltar idêntico: `007`, `12.50`, `+5`, `1e5` e `-0` ficam como texto, para não alterar códigos nem casas decimais.
+- Testes automáticos (`cargo test`): ida e volta CSV → xlsx → leitura, com vírgula dentro de campo, campo vazio e `007`; e as regras de número.
 
-A tabela hoje guarda só texto; para fórmulas e tipos será preciso um modelo de célula com tipo e valor calculado.
+**Medido** (build `release`, Windows 11, arquivos do `gen`; na ida e volta os dados voltam idênticos em tamanho):
+
+| Arquivo | CSV → xlsx (gravar) | Abrir o xlsx | .xlsx gerado |
+|---|---|---|---|
+| 100 mil linhas | 733 ms | 604 ms | 4,6 MB |
+| 1 milhão de linhas | ~7,7 s | ~6,1 s | 46 MB |
+
+Abrir `.xlsx` é cerca de 16 vezes mais lento que abrir o CSV equivalente (381 ms), por causa do XML compactado.
+
+**Limites e o que não foi feito:**
+
+- Só texto e números: formatos de célula, fórmulas, várias planilhas, datas nativas e estilos não são lidos nem gravados. Datas do Excel chegam como o texto/número que a `calamine` entrega.
+- Ctrl+S na janela foi escrito mas **não foi testado com a janela aberta**; a conversão sem janela e os testes automáticos foram.
+- Ainda não há edição de células, então salvar só converte o que foi aberto.
+- A versão Java continua só com CSV (o equivalente seria Apache POI), e segue sem ser compilada.
+
+**Ainda por fazer na Fase 4:** editar células, copiar/colar, desfazer/refazer, fórmulas (SOMA, MÉDIA, SE, referências como A1), ordenar e filtrar.
 
 ## Plano completo
 
 1. Definir a referência (o que é "Excel", o que é "Grist" no sentido de acabamento).
 2. Identidade própria: nome, cores, ícones, tipografia. Nada de cores exatas, logotipo ou textos dos projetos de referência.
 3. **Protótipo da grade** (este repositório).
-4. Funções essenciais: CSV/XLSX, edição, copiar/colar, desfazer, fórmulas básicas, ordenar e filtrar.
+4. Funções essenciais (xlsx feito; o resto pendente): CSV/XLSX, edição, copiar/colar, desfazer, fórmulas básicas, ordenar e filtrar.
 5. Acabamento: modo escuro, atalhos, testes com arquivos reais, métricas publicadas.
 
 Referências de comportamento e visual (apenas inspiração, sem reaproveitar código): [Univer](https://github.com/dream-num/univer) e [Grist](https://github.com/gristlabs/grist-core), ambos Apache 2.0 e em TypeScript.

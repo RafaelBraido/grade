@@ -28,6 +28,7 @@ struct App {
     anchor: (usize, usize),
     scroll_to_cur: bool,
     err: Option<String>,
+    msg: Option<String>,
 }
 
 impl App {
@@ -47,6 +48,24 @@ impl App {
     }
 }
 
+impl App {
+    /// Ctrl+S: grava um .xlsx ao lado do arquivo aberto (nunca sobrescreve o original).
+    fn save(&mut self) {
+        let (Some(t), Some(p)) = (&self.table, &self.path) else { return };
+        let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "planilha".into());
+        let nome = if table::ext(p) == "xlsx" { format!("{stem}-salvo.xlsx") } else { format!("{stem}.xlsx") };
+        let out = p.with_file_name(nome);
+        let t0 = Instant::now();
+        match t.save_xlsx(&out) {
+            Ok(()) => {
+                self.err = None;
+                self.msg = Some(format!("salvo em {} ({:.0} ms)", out.display(), t0.elapsed().as_secs_f64() * 1000.0));
+            }
+            Err(e) => { self.msg = None; self.err = Some(e.to_string()); }
+        }
+    }
+}
+
 fn rss_mb() -> f64 {
     memory_stats::memory_stats().map(|m| m.physical_mem as f64 / 1048576.0).unwrap_or(0.0)
 }
@@ -61,6 +80,7 @@ impl eframe::App for App {
         }
         let (rows, cols) = self.table.as_ref().map(|t| (t.rows, t.cols)).unwrap_or((0, 0));
 
+        if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::S)) { self.save(); }
         if rows > 0 {
             let (mut dr, mut dc, mut jump_home, mut jump_end) = (0i64, 0i64, false, false);
             let mut shift = false;
@@ -89,7 +109,7 @@ impl eframe::App for App {
         egui::Panel::bottom("status").show(ui_root, |ui| {
             ui.horizontal(|ui| {
                 let nome = self.path.as_ref().and_then(|p| p.file_name()).map(|s| s.to_string_lossy().to_string());
-                ui.label(nome.unwrap_or_else(|| "Arraste um .csv para cá".into()));
+                ui.label(nome.unwrap_or_else(|| "Arraste um .csv ou .xlsx para cá  (Ctrl+S salva em .xlsx)".into()));
                 if let Some(t) = &self.table {
                     ui.separator();
                     ui.label(format!("{} linhas × {} colunas", t.rows, t.cols));
@@ -102,6 +122,7 @@ impl eframe::App for App {
                     ui.separator();
                     ui.label(format!("quadro {:.2} ms", self.frame_ms));
                 }
+                if let Some(m) = &self.msg { ui.separator(); ui.label(m); }
                 if let Some(e) = &self.err { ui.colored_label(Color32::LIGHT_RED, e); }
             });
         });
@@ -195,7 +216,16 @@ fn main() -> eframe::Result {
             t.rows, t.cols, t0.elapsed().as_secs_f64() * 1000.0, t.heap_bytes() as f64 / 1048576.0, rss_mb());
         return Ok(());
     }
-    let mut app = App { table: None, path: None, load_ms: 0.0, frame_ms: 0.0, cur: (0, 0), anchor: (0, 0), scroll_to_cur: false, err: None };
+    if args.len() >= 4 && args[1] == "--convert" {
+        let t0 = Instant::now();
+        let t = Table::load(&PathBuf::from(&args[2])).expect("carregar");
+        let t1 = t0.elapsed().as_secs_f64() * 1000.0;
+        t.save_xlsx(&PathBuf::from(&args[3])).expect("salvar");
+        println!("leu_ms={:.0} salvou_ms={:.0} linhas={} colunas={} processo_MB={:.0}",
+            t1, t0.elapsed().as_secs_f64() * 1000.0 - t1, t.rows, t.cols, rss_mb());
+        return Ok(());
+    }
+    let mut app = App { table: None, path: None, load_ms: 0.0, frame_ms: 0.0, cur: (0, 0), anchor: (0, 0), scroll_to_cur: false, err: None, msg: None };
     if let Some(p) = args.get(1) { app.open(PathBuf::from(p)); }
     eframe::run_native("Grade", eframe::NativeOptions::default(), Box::new(move |cc| {
         cc.egui_ctx.set_visuals(egui::Visuals::dark());
