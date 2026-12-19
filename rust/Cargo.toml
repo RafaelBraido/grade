@@ -1,0 +1,13 @@
+[package]
+name = "grade"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+eframe = "0.38"
+csv = "1"
+memory-stats = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
